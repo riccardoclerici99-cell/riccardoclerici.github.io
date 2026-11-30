@@ -88,6 +88,7 @@
     }
 
     body.nav-open { overflow: hidden; }
+    body.video-open { overflow: hidden; }
 
     img { max-width: 100%; display: block; }
     a { color: inherit; text-decoration: none; }
@@ -428,6 +429,7 @@
       border-radius: var(--radius);
       background: var(--glass);
       border: 1px solid var(--line);
+      cursor: pointer;
       transition: transform .55s var(--ease),
                   border-color .45s var(--ease),
                   box-shadow .45s var(--ease);
@@ -493,6 +495,86 @@
     .work-item:hover .video-slot__play span {
       transform: scale(1.12);
       background: #fff;
+    }
+
+    /* ============================================================
+       7b. VIDEO MODAL (lightbox)
+       ============================================================ */
+    .video-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(16px, 4vw, 48px);
+      background: rgba(5, 5, 6, .92);
+      backdrop-filter: blur(12px) saturate(140%);
+      -webkit-backdrop-filter: blur(12px) saturate(140%);
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity .35s var(--ease), visibility .35s var(--ease);
+    }
+
+    .video-modal.is-open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .video-modal__inner {
+      position: relative;
+      width: 100%;
+      max-width: min(1200px, calc((100svh - 140px) * 16 / 9));
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .85);
+      transform: scale(.96);
+      transition: transform .45s var(--ease);
+    }
+
+    .video-modal.is-open .video-modal__inner {
+      transform: scale(1);
+    }
+
+    .video-modal__inner iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+
+    .video-modal__close {
+      position: absolute;
+      top: clamp(-52px, -5vw, -44px);
+      right: 0;
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, .12);
+      color: var(--text);
+      transition: background-color .3s var(--ease), transform .3s var(--ease);
+    }
+    .video-modal__close:hover {
+      background: rgba(255, 255, 255, .24);
+      transform: scale(1.06);
+    }
+    .video-modal__close svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    @media (max-width: 620px) {
+      .video-modal { padding: 60px 16px 24px; }
+      .video-modal__close {
+        top: -52px;
+        right: 0;
+        width: 40px;
+        height: 40px;
+      }
     }
 
     /* ============================================================
@@ -735,7 +817,7 @@
               </span>
             </a>
             <div class="work-item__info">
-              <h3 class="work-item__title">DEVARA (2025) - Telogu SUB-ITA </h3>
+              <h3 class="work-item__title">DEVARA (2025)</h3>
             </div>
           </article>
 
@@ -880,6 +962,20 @@
 
 
   <!-- ============================================================
+       VIDEO MODAL
+       ============================================================ -->
+  <div class="video-modal" id="video-modal" role="dialog" aria-modal="true" aria-label="Video player">
+    <div class="video-modal__inner" id="video-modal-inner">
+      <button class="video-modal__close" id="video-modal-close" aria-label="Close video">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+
+  <!-- ============================================================
        JAVASCRIPT
        ============================================================ -->
   <script>
@@ -896,6 +992,7 @@
         toTop.classList.toggle('is-visible', window.scrollY > 600);
       };
 
+      /* 3. Mobile menu */
       const burger = document.getElementById('burger');
       const nav    = document.getElementById('nav');
 
@@ -915,10 +1012,7 @@
 
       nav.querySelectorAll('a').forEach(a => a.addEventListener('click', closeNav));
 
-      document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') closeNav();
-      });
-
+      /* 4. Scroll to top */
       toTop.addEventListener('click', () => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
@@ -926,6 +1020,7 @@
       window.addEventListener('scroll', onScroll, { passive: true });
       onScroll();
 
+      /* 5. Reveal on scroll */
       const revealEls = document.querySelectorAll('.reveal');
 
       if ('IntersectionObserver' in window) {
@@ -944,6 +1039,7 @@
         revealEls.forEach(el => el.classList.add('is-visible'));
       }
 
+      /* 6. Active nav link */
       const sections = document.querySelectorAll('section[id]');
       const navLinks = document.querySelectorAll('[data-nav]');
 
@@ -961,6 +1057,77 @@
 
         sections.forEach(s => spy.observe(s));
       }
+
+      /* 7. Video Modal (lightbox) */
+      const videoModal      = document.getElementById('video-modal');
+      const videoModalInner = document.getElementById('video-modal-inner');
+      const videoModalClose = document.getElementById('video-modal-close');
+      let lastFocusedEl = null;
+
+      const getYouTubeId = (url) => {
+        const match = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/))([\w-]+)/);
+        return match ? match[1] : null;
+      };
+
+      const openVideoModal = (id) => {
+        if (!id) return;
+        lastFocusedEl = document.activeElement;
+        // Rimuove eventuale iframe precedente, poi ne crea uno nuovo
+        const oldIframe = videoModalInner.querySelector('iframe');
+        if (oldIframe) oldIframe.remove();
+
+        const iframe = document.createElement('iframe');
+        iframe.src = 'https://www.youtube.com/embed/' + id + '?autoplay=1&rel=0';
+        iframe.title = 'YouTube video player';
+        iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share');
+        iframe.setAttribute('allowfullscreen', '');
+        videoModalInner.appendChild(iframe);
+
+        videoModal.classList.add('is-open');
+        document.body.classList.add('video-open');
+        videoModalClose.focus();
+      };
+
+      const closeVideoModal = () => {
+        videoModal.classList.remove('is-open');
+        document.body.classList.remove('video-open');
+        // Rimuove l'iframe dopo la transizione per fermare l'audio
+        setTimeout(() => {
+          if (!videoModal.classList.contains('is-open')) {
+            const iframe = videoModalInner.querySelector('iframe');
+            if (iframe) iframe.remove();
+          }
+        }, 350);
+        if (lastFocusedEl && typeof lastFocusedEl.focus === 'function') {
+          lastFocusedEl.focus();
+        }
+      };
+
+      document.querySelectorAll('.video-slot').forEach(link => {
+        link.addEventListener('click', (e) => {
+          // Se il link non è YouTube (fallback), lascia il comportamento di default
+          const id = getYouTubeId(link.getAttribute('href') || '');
+          if (!id) return;
+          e.preventDefault();
+          openVideoModal(id);
+        });
+      });
+
+      videoModalClose.addEventListener('click', closeVideoModal);
+
+      videoModal.addEventListener('click', (e) => {
+        if (e.target === videoModal) closeVideoModal();
+      });
+
+      /* 8. ESC: chiude nav o video modal */
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (videoModal.classList.contains('is-open')) {
+          closeVideoModal();
+        } else {
+          closeNav();
+        }
+      });
 
     })();
   </script>
